@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const {
-    registerBank, loginBank,  getProfile, changePassword, updateBankAcronym, GoogleLogin, RegisterGoogleBank, updateProfile, deleteUserCompletely, verifyBankPassword, deleteBankProfileCompletely
+    registerBank, loginBank,  getProfile, changePassword, updateBankAcronym, GoogleLogin, RegisterGoogleBank, updateProfile, deleteUserCompletely, verifyBankPassword, deleteBankProfileCompletely, bulkRestoreUsers, bulkDeleteUsersCompletely
 } = require('../controllers/bankController');
 
 router.get('/profile', getProfile);
@@ -15,5 +15,8 @@ router.put('/update-profile', updateProfile);
 router.delete('/delete-user/:userId', deleteUserCompletely);
 router.post('/verify-password', verifyBankPassword);
 router.delete('/delete-account', deleteBankProfileCompletely);
+
+router.post('/bulk-restore-users', bulkRestoreUsers);
+router.post('/bulk-delete-users', bulkDeleteUsersCompletely);
 
 module.exports = router;

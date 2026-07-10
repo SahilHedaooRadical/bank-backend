@@ -9,7 +9,6 @@ exports.addCollection = (req, res) => {
     'INSERT INTO collections (bank_id, user_id, amount, frequency, collected_at) VALUES (?, ?, ?, ?, ?)',
     [req?.query?.user_id, user_id, amount, frequency, collectedAt],
     (err, result) => {
-      console.error('DB Error:', err);
       if (err) return res.status(500).json({ error: err });
       res.status(201).json({ message: 'Collection added successfully' });
     }
@@ -97,7 +96,6 @@ exports.getSummaryByBank = (req, res) => {
       });
     }
   } catch (err) {
-    console.error(err);
     return res.status(403).json({ error: 'Invalid token' });
   }
 };
@@ -197,7 +195,6 @@ exports.getCollectionsByDateRange = (req, res) => {
 
     db.query(query, [bankId, start, end], (err, results) => {
       if (err) {
-        console.error('DB error:', err);
         return res.status(500).json({ error: 'Database query failed' });
       }
 
@@ -209,7 +206,6 @@ exports.getCollectionsByDateRange = (req, res) => {
       });
     });
   } catch (err) {
-    console.error('Token error:', err);
     return res.status(403).json({ error: 'Invalid token' });
   }
 };
@@ -234,11 +230,9 @@ exports.getTopUsers = (req, res) => {
 
     db.query(query, [bankId], (err, results) => {
       if (err) {
-        console.error('DB Error:', err);
         return res.status(500).json({ error: 'Failed to fetch top users' });
       }
 
-      // Optional: Combine first and last name for display
       const formatted = results.map(user => ({
         name: `${user.first_name} ${user.last_name}`,
         total: user.total
@@ -247,7 +241,6 @@ exports.getTopUsers = (req, res) => {
       res.status(200).json(formatted);
     });
   } catch (err) {
-    console.error('Token Error:', err);
     return res.status(403).json({ error: 'Invalid token' });
   }
 };
@@ -276,7 +269,6 @@ exports.addBulkCollections = (req, res) => {
 
   db.query(sql, [values], (err) => {
     if (err) {
-      console.error('❌ Bulk insert error:', err);
       return res.status(500).json({ message: 'Insert failed', error: err });
     }
 
@@ -293,7 +285,6 @@ exports.deleteCollection = (req, res) => {
     const bankId = decoded.bankId;
     const { collectionId } = req.params;
 
-    // Delete only if the collection belongs to the same bank
     const query = `
       UPDATE collections c 
   JOIN users u ON c.user_id = u.id 
@@ -303,7 +294,6 @@ exports.deleteCollection = (req, res) => {
 
     db.query(query, [collectionId, bankId], (err, result) => {
       if (err) {
-        console.error('Delete Error:', err);
         return res.status(500).json({ error: 'Failed to delete collection' });
       }
 
@@ -314,7 +304,6 @@ exports.deleteCollection = (req, res) => {
       res.status(200).json({ message: 'Collection deleted successfully' });
     });
   } catch (err) {
-    console.error('Token Error:', err);
     return res.status(403).json({ error: 'Invalid token' });
   }
 };

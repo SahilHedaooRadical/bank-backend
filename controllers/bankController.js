@@ -208,10 +208,6 @@ exports.updateBankAcronym = (req, res) => {
   const token = req.headers.authorization?.split(' ')[1];
   const { newAcronym, country, currency } = req.body;
 
-  if (!newAcronym || typeof newAcronym !== 'string' || newAcronym.length < 1 || newAcronym.length > 10) {
-    return res.status(400).json({ message: 'Invalid acronym' });
-  }
-
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     const bankId = decoded.bankId;
@@ -357,7 +353,6 @@ exports.deleteUserCompletely = async (req, res) => {
   }
 };
 
-// Function to verify bank password before sensitive actions like account deletion
 exports.verifyBankPassword = (req, res) => {
   const token = req.headers.authorization?.split(' ')[1];
   if (!token) return res.status(401).json({ message: 'Token missing' });
@@ -371,21 +366,18 @@ exports.verifyBankPassword = (req, res) => {
       return res.status(400).json({ message: 'Password is required' });
     }
 
-    // Database se bank ka current password fetch karein
     db.query('SELECT password FROM banks WHERE id = ?', [bankId], async (err, results) => {
       if (err) return res.status(500).json({ message: 'Database error' });
       if (results.length === 0) return res.status(404).json({ message: 'Bank account not found' });
 
       const bank = results[0];
 
-      // Bcrypt se password compare karein
       const isMatch = await bcrypt.compare(password, bank.password);
 
       if (!isMatch) {
         return res.status(401).json({ message: 'Incorrect password' });
       }
 
-      // Agar password sahi hai
       return res.status(200).json({
         success: true,
         message: 'Password verified successfully'
@@ -413,15 +405,12 @@ exports.deleteBankProfileCompletely = (req, res) => {
           return res.status(500).json({ error: 'Failed to start transaction' });
         }
 
-        // 1. Pehle sabhi collections delete karein jo is bank se linked hain
         connection.query('DELETE FROM collections WHERE bank_id = ?', [bankId], (collErr) => {
           if (collErr) return connection.rollback(() => { connection.release(); res.status(500).json({ error: 'Failed to delete collections' }); });
 
-          // 2. Phir sabhi users delete karein jo is bank ke under hain
           connection.query('DELETE FROM users WHERE bank_id = ?', [bankId], (userErr) => {
             if (userErr) return connection.rollback(() => { connection.release(); res.status(500).json({ error: 'Failed to delete users' }); });
 
-            // 3. Last mein bank account delete karein
             connection.query('DELETE FROM banks WHERE id = ?', [bankId], (bankErr, result) => {
               if (bankErr) return connection.rollback(() => { connection.release(); res.status(500).json({ error: 'Failed to delete bank account' }); });
 
@@ -434,6 +423,111 @@ exports.deleteBankProfileCompletely = (req, res) => {
             });
           });
         });
+      });
+    });
+  } catch (err) {
+    return res.status(403).json({ error: 'Invalid token' });
+  }
+};
+
+exports.bulkRestoreUsers = async (req, res) => {
+  const token = req.headers.authorization?.split(' ')[1];
+  if (!token) return res.status(401).json({ message: 'Token missing' });
+
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const bankId = decoded.bankId;
+    const { userIds } = req.body;
+
+    if (!userIds || !Array.isArray(userIds) || userIds.length === 0) {
+      return res.status(400).json({ message: 'Invalid userIds array' });
+    }
+
+    const placeholders = userIds.map(() => '?').join(',');
+    const query = `UPDATE users SET is_deleted = FALSE WHERE id IN (${placeholders}) AND bank_id = ?`;
+
+    db.query(query, [...userIds, bankId], (err, result) => {
+      if (err) return res.status(500).json({ error: 'Failed to restore users' });
+
+      if (result.affectedRows === 0) {
+        return res.status(404).json({ message: 'No users found to restore' });
+      }
+
+      return res.status(200).json({
+        message: `${result.affectedRows} user(s) restored successfully`,
+        restoredCount: result.affectedRows
+      });
+    });
+  } catch (err) { 
+    return res.status(403).json({ error: 'Invalid token' });
+  }
+};
+
+exports.bulkDeleteUsersCompletely = async (req, res) => {
+  const token = req.headers.authorization?.split(' ')[1];
+  if (!token) return res.status(401).json({ message: 'Token missing' });
+
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const bankId = decoded.bankId;
+    const { userIds } = req.body;
+
+    if (!userIds || !Array.isArray(userIds) || userIds.length === 0) {
+      return res.status(400).json({ message: 'Invalid userIds array' });
+    }
+
+    db.getConnection((err, connection) => {
+      if (err) return res.status(500).json({ error: 'Database connection failed' });
+
+      connection.beginTransaction((transErr) => {
+        if (transErr) {
+          connection.release();
+          return res.status(500).json({ error: 'Transaction start failed' });
+        }
+
+        const placeholders = userIds.map(() => '?').join(',');
+
+        connection.query(
+          `DELETE FROM collections WHERE user_id IN (${placeholders}) AND bank_id = ?`,
+          [...userIds, bankId],
+          (collErr) => {
+            if (collErr) {
+              return connection.rollback(() => {
+                connection.release();
+                res.status(500).json({ error: 'Failed to delete collections' });
+              });
+            }
+
+            // Then delete users
+            connection.query(
+              `DELETE FROM users WHERE id IN (${placeholders}) AND bank_id = ?`,
+              [...userIds, bankId],
+              (userErr, result) => {
+                if (userErr) {
+                  return connection.rollback(() => {
+                    connection.release();
+                    res.status(500).json({ error: 'Failed to delete users' });
+                  });
+                }
+
+                connection.commit((commitErr) => {
+                  if (commitErr) {
+                    return connection.rollback(() => {
+                      connection.release();
+                      res.status(500).json({ error: 'Commit failed' });
+                    });
+                  }
+
+                  connection.release();
+                  return res.status(200).json({
+                    message: `${result.affectedRows} user(s) permanently deleted`,
+                    deletedCount: result.affectedRows
+                  });
+                });
+              }
+            );
+          }
+        );
       });
     });
   } catch (err) {
