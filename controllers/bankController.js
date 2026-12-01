@@ -3,6 +3,7 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const dotenv = require("dotenv");
 const { OAuth2Client } = require('google-auth-library');
+const { sendWelcomeEmail } = require('../services/welcomeEmail');
 
 dotenv.config();
 
@@ -45,10 +46,13 @@ exports.registerBank = (req, res) => {
     const hashedPassword = await bcrypt.hash(password, 10);
 
     db.query(
-      'INSERT INTO banks (name, email, password, acronym) VALUES (?, ?, ?, ?)',
+      "INSERT INTO banks (name, email, password, acronym, email_status) VALUES (?, ?, ?, ?, 'pending')",
       [name, email, hashedPassword, acronym],
       (err, result) => {
         if (err) return res.status(500).json({ error: err });
+        sendWelcomeEmail({ id: result.insertId, name, email }).catch((emailError) => {
+          console.error('Could not send welcome email:', emailError);
+        });
         return res.status(201).json({ message: 'Bank registered successfully', acronym: acronym });
       }
     );
@@ -62,9 +66,16 @@ exports.loginBank = (req, res) => {
     if (err || results.length === 0) return res.status(400).json({ message: 'Invalid credentials' });
 
     const bank = results[0];
+
     const match = await bcrypt.compare(password, bank.password);
 
     if (!match) return res.status(400).json({ message: 'Invalid password' });
+
+    if (bank.email_status === 'pending') {
+      sendWelcomeEmail(bank).catch((emailError) => {
+        console.error('Could not send welcome email:', emailError);
+      });
+    }
 
     const token = jwt.sign({ bankId: bank.id }, process.env.JWT_SECRET, { expiresIn: '1y' });
     return res.status(200).json({ message: 'Login successful', token: token, id: bank.id });
@@ -96,6 +107,11 @@ exports.GoogleLogin = async (req, res) => {
         }
 
         const token = jwt.sign({ bankId: user.id }, process.env.JWT_SECRET, { expiresIn: '1y' });
+        if (user.email_status === 'pending') {
+          sendWelcomeEmail(user).catch((emailError) => {
+            console.error('Could not send welcome email:', emailError);
+          });
+        }
         return res.status(200).json({
           success: true,
           isNewUser: false,
@@ -116,7 +132,15 @@ exports.GoogleLogin = async (req, res) => {
 };
 
 exports.RegisterGoogleBank = async (req, res) => {
-  const { name, email, bankName, profile_url } = req.body;
+  const { name, email, bankName, profile_url, country, currency } = req.body;
+
+  if (!bankName || bankName.trim() === '') {
+    return res.status(400).json({ message: 'Bank name is required' });
+  }
+
+  if (Boolean(country) !== Boolean(currency)) {
+    return res.status(400).json({ message: 'Country and currency must be provided together' });
+  }
 
   const tempPassword = Math.random().toString(36).slice(-10);
   const hashedPassword = await bcrypt.hash(tempPassword, 10);
@@ -124,13 +148,17 @@ exports.RegisterGoogleBank = async (req, res) => {
 
   try {
     db.query(
-      'INSERT INTO banks (name, email, password, acronym, profile_url) VALUES (?, ?, ?, ?, ?)',
-      [bankName, email, hashedPassword, acronym, profile_url],
+      "INSERT INTO banks (name, email, password, acronym, profile_url, country, currency, email_status) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')",
+      [bankName, email, hashedPassword, acronym, profile_url, country, currency],
       (err, result) => {
+        console.log("err", err);
         if (err) return res.status(500).json({ error: 'Failed to create account' });
 
         const newId = result.insertId;
         const token = jwt.sign({ bankId: newId }, process.env.JWT_SECRET, { expiresIn: '1y' });
+        sendWelcomeEmail({ id: newId, name: bankName, email }).catch((emailError) => {
+          console.error('Could not send welcome email:', emailError);
+        });
 
         return res.status(201).json({
           success: true,
@@ -141,6 +169,7 @@ exports.RegisterGoogleBank = async (req, res) => {
       }
     );
   } catch (error) {
+    console.error('Error during Google registration:', error);
     return res.status(401).json({ message: 'Error during registration' });
   }
 };
@@ -458,7 +487,7 @@ exports.bulkRestoreUsers = async (req, res) => {
         restoredCount: result.affectedRows
       });
     });
-  } catch (err) { 
+  } catch (err) {
     return res.status(403).json({ error: 'Invalid token' });
   }
 };
