@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS email_verifications (
+  email VARCHAR(254) NOT NULL PRIMARY KEY,
+  code_hash CHAR(64) NOT NULL,
+  expires_at DATETIME NOT NULL,
+  attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  last_sent_at DATETIME NOT NULL,
+  verified_at DATETIME NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_email_verifications_expires_at (expires_at)
+) ENGINE=InnoDB;
